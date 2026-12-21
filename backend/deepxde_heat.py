@@ -78,19 +78,36 @@ data = dde.data.TimePDE(
     num_initial=200,
     num_test=100
 )
+data = dde.data.TimePDE(
+    geometry,
+    heat_equation,
+    [ic, bc],
+    num_domain=1000,
+    num_boundary=200,
+    num_initial=200,
+    num_test=100
+)
+# Create DeepXDE neural network
+net = dde.nn.FNN(
+    [4, 64, 64, 64, 1],
+    "tanh",
+    "Glorot normal"
+)
+
+# Create DeepXDE model
+model = dde.Model(data, net)
+# Compile the model
+model.compile(
+    "adam",
+    lr=0.001
+)
+
+print("DeepXDE Model Compiled Successfully!")
 
 
-# Display results
-print("AeroTwin - DeepXDE Heat Equation")
-print("--------------------------------")
+# Train the PINN model
+losshistory, train_state = model.train(
+    iterations=1000
+)
 
-print("Spatial domain: 3D")
-print("Time domain: 0 to 1")
-print("Thermal diffusivity:", alpha)
-
-print("\nInitial condition defined successfully!")
-print("Boundary condition defined successfully!")
-
-print("\nDeepXDE Training Data Created!")
-print("Training points:", data.train_x_all.shape)
-print("Condition points:", data.train_x_bc.shape)
+print("\nAeroTwin DeepXDE Training Completed!")
