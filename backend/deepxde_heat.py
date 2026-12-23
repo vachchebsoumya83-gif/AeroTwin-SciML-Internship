@@ -111,3 +111,39 @@ losshistory, train_state = model.train(
 )
 
 print("\nAeroTwin DeepXDE Training Completed!")
+
+# Analytical validation
+from analytical_solution import analytical_temperature
+
+# Generate 100 random test points
+np.random.seed(42)
+
+test_points = np.random.uniform(
+    0, 1, size=(100, 4)
+)
+
+# PINN predictions
+pinn_predictions = model.predict(test_points)
+
+# Analytical temperatures
+expected_temperatures = analytical_temperature(
+    test_points[:, 0],
+    test_points[:, 1],
+    test_points[:, 2],
+    test_points[:, 3]
+).reshape(-1, 1)
+
+# Calculate prediction errors
+errors = np.abs(
+    pinn_predictions - expected_temperatures
+)
+
+# Calculate error metrics
+mae = np.mean(errors)
+max_error = np.max(errors)
+
+print("\nAnalytical Validation Results")
+print("--------------------------------")
+print("Number of test points:", len(test_points))
+print("Mean Absolute Error:", mae)
+print("Maximum Absolute Error:", max_error)
