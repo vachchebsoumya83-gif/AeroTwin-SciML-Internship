@@ -1,9 +1,13 @@
 
 import deepxde as dde
 import numpy as np
+from pathlib import Path
 
 # Thermal diffusivity (illustrative value)
 alpha = 0.01
+
+# Checkpoint save location
+CHECKPOINT_PATH = Path(__file__).resolve().parent / "aerotwin_pinn"
 
 
 # Define the 3D heat equation
@@ -78,15 +82,8 @@ data = dde.data.TimePDE(
     num_initial=200,
     num_test=100
 )
-data = dde.data.TimePDE(
-    geometry,
-    heat_equation,
-    [ic, bc],
-    num_domain=1000,
-    num_boundary=200,
-    num_initial=200,
-    num_test=100
-)
+
+
 # Create DeepXDE neural network
 net = dde.nn.FNN(
     [4, 64, 64, 64, 1],
@@ -94,8 +91,11 @@ net = dde.nn.FNN(
     "Glorot normal"
 )
 
+
 # Create DeepXDE model
 model = dde.Model(data, net)
+
+
 # Compile the model
 model.compile(
     "adam",
@@ -112,6 +112,14 @@ losshistory, train_state = model.train(
 
 print("\nAeroTwin DeepXDE Training Completed!")
 
+
+# Save the trained PINN model
+saved_path = model.save(str(CHECKPOINT_PATH))
+
+print("\nTrained PINN model saved successfully!")
+print("Checkpoint location:", saved_path)
+
+
 # Analytical validation
 from analytical_solution import analytical_temperature
 
@@ -122,8 +130,10 @@ test_points = np.random.uniform(
     0, 1, size=(100, 4)
 )
 
+
 # PINN predictions
 pinn_predictions = model.predict(test_points)
+
 
 # Analytical temperatures
 expected_temperatures = analytical_temperature(
@@ -133,14 +143,17 @@ expected_temperatures = analytical_temperature(
     test_points[:, 3]
 ).reshape(-1, 1)
 
+
 # Calculate prediction errors
 errors = np.abs(
     pinn_predictions - expected_temperatures
 )
 
+
 # Calculate error metrics
 mae = np.mean(errors)
 max_error = np.max(errors)
+
 
 print("\nAnalytical Validation Results")
 print("--------------------------------")
