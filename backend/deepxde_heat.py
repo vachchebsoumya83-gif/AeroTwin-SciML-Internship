@@ -3,14 +3,20 @@ import deepxde as dde
 import numpy as np
 from pathlib import Path
 
-# Thermal diffusivity (illustrative value)
+from fastapi import FastAPI, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
+from pydantic import BaseModel, Field
+
+
+# Saved trained model
+CHECKPOINT_PATH = (
+    Path(__file__).resolve().parent / "aerotwin_pinn-1000.pt"
+)
+
 alpha = 0.01
 
-# Checkpoint save location
-CHECKPOINT_PATH = Path(__file__).resolve().parent / "aerotwin_pinn"
 
-
-# Define the 3D heat equation
+# 3D heat equation
 def heat_equation(x, y):
 
     dT_dt = dde.grad.jacobian(y, x, i=0, j=3)
@@ -24,23 +30,21 @@ def heat_equation(x, y):
     )
 
 
-# Define 3D spatial domain
+# Spatial and time domains
 spatial_domain = dde.geometry.Cuboid(
     [0, 0, 0],
     [1, 1, 1]
 )
 
-# Define time domain
 time_domain = dde.geometry.TimeDomain(0, 1)
 
-# Combine space and time
 geometry = dde.geometry.GeometryXTime(
     spatial_domain,
     time_domain
 )
 
 
-# Initial temperature condition
+# Initial condition
 def initial_temperature(x):
 
     return (
@@ -50,21 +54,18 @@ def initial_temperature(x):
     )
 
 
-# Boundary temperature condition
+# Boundary condition
 def boundary_temperature(x):
 
     return np.zeros((len(x), 1))
 
 
-# Define initial condition
 ic = dde.icbc.IC(
     geometry,
     initial_temperature,
     lambda _, on_initial: on_initial
 )
 
-
-# Define boundary condition
 bc = dde.icbc.DirichletBC(
     geometry,
     boundary_temperature,
@@ -72,7 +73,7 @@ bc = dde.icbc.DirichletBC(
 )
 
 
-# Create DeepXDE training data
+# Recreate model structure
 data = dde.data.TimePDE(
     geometry,
     heat_equation,
@@ -83,80 +84,85 @@ data = dde.data.TimePDE(
     num_test=100
 )
 
-
-# Create DeepXDE neural network
 net = dde.nn.FNN(
     [4, 64, 64, 64, 1],
     "tanh",
     "Glorot normal"
 )
 
-
-# Create DeepXDE model
 model = dde.Model(data, net)
 
-
-# Compile the model
 model.compile(
     "adam",
     lr=0.001
 )
 
-print("DeepXDE Model Compiled Successfully!")
+
+# Restore trained weights
+if not CHECKPOINT_PATH.exists():
+    raise FileNotFoundError(
+        f"PINN checkpoint not found: {CHECKPOINT_PATH}"
+    )
+
+model.restore(str(CHECKPOINT_PATH))
+
+print("Trained AeroTwin PINN loaded successfully!")
 
 
-# Train the PINN model
-losshistory, train_state = model.train(
-    iterations=1000
-)
+# Create FastAPI application
+app = FastAPI(title="AeroTwin PINN API")
 
-print("\nAeroTwin DeepXDE Training Completed!")
-
-
-# Save the trained PINN model
-saved_path = model.save(str(CHECKPOINT_PATH))
-
-print("\nTrained PINN model saved successfully!")
-print("Checkpoint location:", saved_path)
-
-
-# Analytical validation
-from analytical_solution import analytical_temperature
-
-# Generate 100 random test points
-np.random.seed(42)
-
-test_points = np.random.uniform(
-    0, 1, size=(100, 4)
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["http://localhost:5173"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
 )
 
 
-# PINN predictions
-pinn_predictions = model.predict(test_points)
+# Input coordinates
+class PredictionInput(BaseModel):
+
+    x: float = Field(ge=0, le=1)
+    y: float = Field(ge=0, le=1)
+    z: float = Field(ge=0, le=1)
+    t: float = Field(ge=0, le=1)
 
 
-# Analytical temperatures
-expected_temperatures = analytical_temperature(
-    test_points[:, 0],
-    test_points[:, 1],
-    test_points[:, 2],
-    test_points[:, 3]
-).reshape(-1, 1)
+# Home endpoint
+@app.get("/")
+def home():
+
+    return {
+        "message": "AeroTwin PINN API is running!"
+    }
 
 
-# Calculate prediction errors
-errors = np.abs(
-    pinn_predictions - expected_temperatures
-)
+# Temperature prediction endpoint
+@app.post("/predict")
+def predict_temperature(input_data: PredictionInput):
 
+    coordinates = np.array(
+        [[
+            input_data.x,
+            input_data.y,
+            input_data.z,
+            input_data.t
+        ]],
+        dtype=np.float32
+    )
 
-# Calculate error metrics
-mae = np.mean(errors)
-max_error = np.max(errors)
+    try:
+        prediction = model.predict(coordinates)
 
+        return {
+            "temperature": float(prediction[0][0]),
+            "coordinates": coordinates[0].tolist()
+        }
 
-print("\nAnalytical Validation Results")
-print("--------------------------------")
-print("Number of test points:", len(test_points))
-print("Mean Absolute Error:", mae)
-print("Maximum Absolute Error:", max_error)
+    except Exception as error:
+        raise HTTPException(
+            status_code=500,
+            detail=str(error)
+        )
